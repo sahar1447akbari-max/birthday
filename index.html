@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Happy Birthday</title>
+    <style>
+        html,body{margin:0;height:100%;overflow:hidden;background:#fdf1ef}
+        canvas{display:block;width:100%;height:100%;touch-action:none}
+    </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+    // ✏️ Write your friend's name here (optional), e.g. "Maryam"
+    const NAME = "";
+
+    const FONT = "'Trebuchet MS','Segoe UI',Arial,sans-serif";
+    const POOL = ["Happy Birthday","Happy Birthday","My Dear","My Snow White","My White Flower","My Love",
+        "Sweetheart","My Angel","Make a Wish","Beautiful","Darling","My Princess","Sunshine","Lovely",
+        "My Queen","Gorgeous","Best Wishes","My Rose","Precious","Honey","Cutie","Dear Heart","Happy Day",
+        "My Star","Happy Birthday My Dear","Love You"];
+    if (NAME) POOL.push(NAME, NAME);
+    const COLS = ["#e0176f","#b5179e","#7b2cbf","#3a86ff","#ff4d8d","#c77d00","#d62828","#2a9d8f","#5b1a4a","#f06595"];
+
+    const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+    const ease = t => { t = clamp(t); return t * t * (3 - 2 * t); };
+
+    let W, H, u, dpr, hx, hy, hr, bx, by, br, L, maxPull, a0;
+    let phase, ps, aim, pullD, dragging, everDragged, dirX, dirY, headX, headY, embX, embY;
+    let balloons, parts, lit, acc, flash, msgUntil, cakeWords;
+
+    function layout() {
+        dpr = window.devicePixelRatio || 1; W = innerWidth; H = innerHeight;
+        cv.width = W * dpr; cv.height = H * dpr;
+        u = Math.min(W, H * 0.9);
+        hx = W * 0.7; hy = H * 0.28; hr = u * 0.14; // heart: upper right
+        bx = W * 0.22; by = H * 0.72; br = u * 0.15; // bow: lower left
+        L = u * 0.24; maxPull = br * 1.1;
+        a0 = Math.atan2(hy - by, hx - bx);
+        cakeWords = null;
+    }
+    addEventListener('resize', layout);
+
+    function init() {
+        layout();
+        phase = 'aim'; ps = performance.now(); aim = a0; pullD = 0; dragging = false; everDragged = false;
+        balloons = []; parts = []; lit = [1, 1, 1, 1, 1]; acc = 0; flash = 0; msgUntil = 0;
+    }
+
+    // ---------- input: the friend pulls the arrow ----------
+    function move(e) {
+        let vx = e.clientX - bx, vy = e.clientY - by; const len = Math.hypot(vx, vy);
+        pullD = Math.min(len, maxPull);
+        if (len > 6) aim = Math.atan2(-vy, -vx);
+    }
+    cv.addEventListener('pointerdown', e => {
+        if (phase === 'flower' && performance.now() - ps > 5000) { init(); return; }
+        if (phase !== 'aim') return;
+        if (Math.hypot(e.clientX - bx, e.clientY - by) < u * 0.35) {
+            dragging = true; everDragged = true; cv.setPointerCapture(e.pointerId); move(e);
+        }
+    });
+    cv.addEventListener('pointermove', e => { if (dragging) move(e); });
+    function release() {
+        if (!dragging) return; dragging = false;
+        if (pullD < maxPull * 0.25) { pullD = 0; aim = a0; return; }
+        dirX = Math.cos(aim); dirY = Math.sin(aim);
+        const nk = -br * 0.15 - pullD;
+        headX = bx + dirX * (nk + L); headY = by + dirY * (nk + L);
+        const rx = hx - headX, ry = hy - headY, along = rx * dirX + ry * dirY, perp = Math.abs(rx * dirY - ry * dirX);
+        if (along > 0 && perp < hr * 2.4) { // gentle aim-assist
+            const l = Math.hypot(rx, ry); dirX = rx / l; dirY = ry / l; aim = Math.atan2(dirY, dirX);
+        }
+        pullD = 0; phase = 'fly'; ps = performance.now();
+    }
+    cv.addEventListener('pointerup', release);
+    cv.addEventListener('pointercancel', release);
+
+    // ---------- drawing helpers ----------
+    function heartPath() {
+        ctx.beginPath(); ctx.moveTo(0, 0.9);
+        ctx.bezierCurveTo(-1.3, 0.1, -0.9, -0.9, 0, -0.35);
+        ctx.bezierCurveTo(0.9, -0.9, 1.3, 0.1, 0, 0.9);
+    }
+    function heart(x, y, s, alpha, fill) {
+        ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.globalAlpha = clamp(alpha);
+        heartPath(); ctx.fillStyle = fill; ctx.fill(); ctx.restore();
+    }
+    function bigHeart(s) {
+        heart(hx, hy, s * 1.28, 0.12, '#ff5c9a');
+        heart(hx, hy, s * 1.12, 0.2, '#ff5c9a');
+        ctx.save(); ctx.translate(hx, hy); ctx.scale(s, s);
+        const g = ctx.createLinearGradient(-1, -1, 1, 1);
+        g.addColorStop(0, '#ff9ec7'); g.addColorStop(1, '#d9115f');
+        heartPath(); ctx.fillStyle = g; ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,.55)'; // glossy highlight
+        ctx.beginPath(); ctx.ellipse(-0.5, -0.45, 0.32, 0.17, -0.6, 0, 6.283); ctx.fill();
+        ctx.restore();
+    }
+    function drawBow(nockLocal) {
+        ctx.save(); ctx.translate(bx, by); ctx.rotate(aim);
+        const tx = -br * 0.15; ctx.lineCap = 'round';
+        ctx.strokeStyle = '#4a2f24'; ctx.lineWidth = u * 0.012;
+        ctx.beginPath(); ctx.moveTo(tx, -br); ctx.quadraticCurveTo(br * 0.55, 0, tx, br); ctx.stroke();
+        ctx.strokeStyle = '#555'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(tx, -br); ctx.lineTo(nockLocal, 0); ctx.lineTo(tx, br); ctx.stroke();
+        ctx.restore();
+    }
+    function arrowShape(alpha) { // drawn from (0,0) to (L,0) in the current frame
+        ctx.globalAlpha = clamp(alpha); ctx.lineCap = 'round';
+        ctx.strokeStyle = '#7a4b2a'; ctx.lineWidth = u * 0.008;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(L, 0); ctx.stroke();
+        ctx.fillStyle = '#444';
+        ctx.beginPath(); ctx.moveTo(L + u * 0.03, 0); ctx.lineTo(L - u * 0.006, -u * 0.017); ctx.lineTo(L - u * 0.006, u * 0.017); ctx.fill();
+        ctx.strokeStyle = '#ff6fa5'; ctx.lineWidth = u * 0.006;
+        for (const d of [-1, 1]) { ctx.beginPath(); ctx.moveTo(u * 0.026, 0); ctx.lineTo(-u * 0.006, d * u * 0.021); ctx.stroke(); }
+        ctx.globalAlpha = 1;
+    }
+    function balloon(b, now) {
+        const x = b.x + Math.sin(now / 700 + b.ph) * 12, y = b.y, r = b.r;
+        ctx.strokeStyle = 'rgba(120,60,90,.45)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(x, y + r * 1.25); ctx.quadraticCurveTo(x + 8, y + r * 1.25 + 18, x, y + r * 1.25 + 40); ctx.stroke();
+        ctx.fillStyle = b.c;
+        ctx.beginPath(); ctx.ellipse(x, y, r, r * 1.2, 0, 0, 6.283); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(x, y + r * 1.15); ctx.lineTo(x - 4, y + r * 1.35); ctx.lineTo(x + 4, y + r * 1.35); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,.4)';
+        ctx.beginPath(); ctx.ellipse(x - r * 0.4, y - r * 0.45, r * 0.18, r * 0.3, -0.5, 0, 6.283); ctx.fill();
+    }
+
+    // ---------- particles ----------
+    function burst() {
+        for (let i = 0; i < 90; i++) {
+            const a = rnd(0, 6.283), v = rnd(80, 480);
+            parts.push({ t: Math.random() < 0.6 ? 'h' : 's', x: hx, y: hy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60,
+                life: 0, max: rnd(1.2, 2.4), size: rnd(0.02, 0.05) * u, c: `hsl(${rnd(320, 360)},90%,${rnd(58, 72)}%)` });
+        }
+    }
+    function smoke(x, y) {
+        for (let i = 0; i < 8; i++)
+            parts.push({ t: 'k', x: x + rnd(-3, 3), y, vx: rnd(-8, 8), vy: rnd(-40, -20), life: 0, max: rnd(1, 1.8), size: rnd(4, 9) });
+    }
+    function stepParts(dt) {
+        for (let i = parts.length - 1; i >= 0; i--) {
+            const p = parts[i]; p.life += dt;
+            if (p.life > p.max) { parts.splice(i, 1); continue; }
+            p.x += p.vx * dt; p.y += p.vy * dt;
+            if (p.t !== 'k') { p.vy += 160 * dt; p.vx *= 0.99; }
+            const a = 1 - p.life / p.max;
+            if (p.t === 'h') heart(p.x, p.y, p.size, a, p.c);
+            else if (p.t === 's') { ctx.globalAlpha = a; ctx.fillStyle = '#ffb703'; ctx.beginPath(); ctx.arc(p.x, p.y, p.size * 0.3, 0, 6.283); ctx.fill(); ctx.globalAlpha = 1; }
+            else { ctx.globalAlpha = a * 0.35; ctx.fillStyle = '#8a8a96'; ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (1 + p.life), 0, 6.283); ctx.fill(); ctx.globalAlpha = 1; }
+        }
+    }
+
+    // ---------- the cake: dense words in a pyramid, with tall candles ----------
+    const ROWS = 14;
+    function cakeGeom() { const rh = u * 0.044, cb = H * 0.88; return { rh, cb, ct: cb - ROWS * rh, cx: W / 2 }; }
+    function buildCake() {
+        const g = cakeGeom(); cakeWords = [];
+        for (let r = 0; r < ROWS; r++) {
+            const tw = u * (0.30 + 0.56 * r / (ROWS - 1)), row = []; let total = 0;
+            for (;;) {
+                let pick = null;
+                for (let k = 0; k < 12 && !pick; k++) {
+                    const t = POOL[(Math.random() * POOL.length) | 0], f = g.rh * 0.74 * rnd(0.85, 1.1);
+                    ctx.font = `700 ${f}px ${FONT}`;
+                    const w = ctx.measureText(t).width, gap = row.length ? f * 0.55 : 0;
+                    if (total + gap + w <= tw) pick = { t, f, w, gap };
+                }
+                if (!pick) break;
+                total += pick.gap + pick.w; row.push(pick);
+            }
+            let x = -total / 2;
+            for (const p of row) {
+                x += p.gap;
+                cakeWords.push({ t: p.t, f: p.f, x: g.cx + x + p.w / 2, y: g.ct + r * g.rh + g.rh / 2,
+                    c: COLS[(Math.random() * COLS.length) | 0], rot: rnd(-0.04, 0.04), st: (ROWS - 1 - r) * 230 + rnd(0, 350) });
+                x += p.w;
+            }
+        }
+    }
+    function candle(i) {
+        const g = cakeGeom(), tilt = (i - 2) * 0.045, h = u * 0.15;
+        const x = g.cx + (i - 2) * u * 0.105, y = g.ct - u * 0.004;
+        return { x, y, tilt, h, tipX: x + Math.sin(tilt) * h, tipY: y - Math.cos(tilt) * h };
+    }
+    function drawCake(tc, alpha, now) {
+        if (!cakeWords) buildCake();
+        const g = cakeGeom();
+        ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        for (const w of cakeWords) {
+            const a = clamp((tc - w.st) / 300); if (a <= 0) continue;
+            ctx.save(); ctx.translate(w.x, w.y); ctx.rotate(w.rot); const s = 0.6 + 0.4 * a; ctx.scale(s, s);
+            ctx.globalAlpha = a * alpha; ctx.fillStyle = w.c; ctx.font = `700 ${w.f}px ${FONT}`; ctx.fillText(w.t, 0, 0);
+            ctx.restore();
+        }
+        ctx.globalAlpha = alpha * clamp(tc / 600); ctx.strokeStyle = 'rgba(214,100,150,.45)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(g.cx, g.cb + 8, u * 0.5, 9, 0, 0, 6.283); ctx.stroke();
+        ctx.globalAlpha = alpha;
+        if (tc > 3800) for (let i = 0; i < 5; i++) {
+            const c = candle(i);
+            ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.tilt);
+            const cg = ctx.createLinearGradient(-u * 0.006, 0, u * 0.006, 0);
+            cg.addColorStop(0, '#5aa7ff'); cg.addColorStop(1, '#dff0ff');
+            ctx.fillStyle = cg; ctx.fillRect(-u * 0.006, -c.h, u * 0.012, c.h);
+            ctx.fillStyle = '#e63946'; ctx.beginPath(); ctx.arc(0, 0, u * 0.005, 0, 6.283); ctx.fill();
+            if (lit[i]) {
+                const fl = 1 + 0.15 * Math.sin(now / 90 + i * 2), fy = -c.h - u * 0.022;
+                const gl = ctx.createRadialGradient(0, fy, 0, 0, fy, u * 0.06 * fl);
+                gl.addColorStop(0, 'rgba(255,170,60,.55)'); gl.addColorStop(1, 'rgba(255,170,60,0)');
+                ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(0, fy, u * 0.06 * fl, 0, 6.283); ctx.fill();
+                ctx.fillStyle = '#ff9f1c'; ctx.beginPath(); ctx.ellipse(0, fy, u * 0.011, u * 0.026 * fl, 0, 0, 6.283); ctx.fill();
+                ctx.fillStyle = '#fff3b0'; ctx.beginPath(); ctx.ellipse(0, fy + u * 0.006, u * 0.005, u * 0.013 * fl, 0, 0, 6.283); ctx.fill();
+            }
+            ctx.restore();
+        }
+        ctx.restore();
+    }
+
+    // ---------- the white flower ----------
+    function flower(t, now) {
+        const g = ease(t / 2500), fx = W / 2, fy = H * 0.4, base = H * 0.8, top = base - (base - fy) * g;
+        ctx.save(); ctx.translate(fx, base); ctx.rotate(Math.sin(now / 900) * 0.03); ctx.translate(-fx, -base);
+        ctx.strokeStyle = '#3fa95a'; ctx.lineWidth = u * 0.018; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(fx, base); ctx.quadraticCurveTo(fx + u * 0.05, (base + top) / 2, fx, top); ctx.stroke();
+        ctx.fillStyle = '#3fa95a';
+        for (const d of [-1, 1]) { ctx.beginPath(); ctx.ellipse(fx + d * u * 0.08, H * 0.66, u * 0.08 * g, u * 0.028 * g, d * -0.5, 0, 6.283); ctx.fill(); }
+        const pl = u * 0.22 * g;
+        for (let layer = 0; layer < 2; layer++) {
+            const sz = layer ? 0.7 : 1;
+            for (let k = 0; k < 10; k++) {
+                ctx.save(); ctx.translate(fx, top); ctx.rotate(k * 6.283 / 10 + layer * 0.314);
+                ctx.fillStyle = layer ? '#fbf1f7' : '#ffffff'; ctx.strokeStyle = 'rgba(214,140,175,.8)'; ctx.lineWidth = 1.5;
+                ctx.beginPath(); ctx.ellipse(pl * sz * 0.58, 0, pl * sz * 0.58, pl * sz * 0.26, 0, 0, 6.283); ctx.fill(); ctx.stroke();
+                ctx.restore();
+            }
+        }
+        ctx.fillStyle = '#ffc93c'; ctx.beginPath(); ctx.arc(fx, top, u * 0.055 * g, 0, 6.283); ctx.fill();
+        ctx.restore();
+        const ta = clamp((t - 2500) / 1200);
+        ctx.save(); ctx.globalAlpha = ta; ctx.textAlign = 'center';
+        ctx.fillStyle = '#d6336c'; ctx.font = `italic 700 ${u * 0.06}px ${FONT}`;
+        ctx.fillText('This white flower is for you', fx, H * 0.9);
+        ctx.fillStyle = '#b5179e'; ctx.font = `700 ${u * 0.04}px ${FONT}`;
+        ctx.fillText('Happy Birthday!', fx, H * 0.9 + u * 0.07);
+        ctx.restore();
+    }
+
+    // ---------- main loop ----------
+    let last = performance.now();
+    function frame() {
+        const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
+        let t = now - ps;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // pale pink background with a soft glow around the heart
+        ctx.fillStyle = '#fdf1ef'; ctx.fillRect(0, 0, W, H);
+        const gl = ctx.createRadialGradient(hx, hy, 0, hx, hy, u * 0.85);
+        gl.addColorStop(0, 'rgba(255,160,195,.85)'); gl.addColorStop(0.35, 'rgba(255,200,220,.5)'); gl.addColorStop(1, 'rgba(255,225,235,0)');
+        ctx.fillStyle = gl; ctx.fillRect(0, 0, W, H);
+
+        const heartOn = phase === 'aim' || phase === 'fly' || phase === 'withdraw' || phase === 'inflate';
+        if (heartOn) {
+            let s = hr;
+            if (phase === 'aim' || phase === 'fly') s = hr * (1 + 0.05 * Math.sin(now / 220));
+            else if (phase === 'withdraw') s = hr * (1 + 0.07 * Math.sin(t / 45) * (1 - t / 800));
+            else { const e = ease(t / 2200); s = hr * (1 + 1.5 * e) * (1 + 0.05 * Math.sin(t / 120) * (0.5 + e)); }
+            bigHeart(s);
+        }
+
+        if (phase === 'aim' || phase === 'fly' || phase === 'withdraw' || phase === 'inflate' || phase === 'balloons') {
+            const tx = -br * 0.15;
+            if (phase === 'aim') {
+                drawBow(tx - pullD);
+                if (dragging) { // dotted guide
+                    const nk = tx - pullD, sx = bx + Math.cos(aim) * (nk + L), sy = by + Math.sin(aim) * (nk + L);
+                    ctx.save(); ctx.setLineDash([4, 10]); ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(200,50,110,.4)'; ctx.lineWidth = 2;
+                    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(aim) * u * 0.6, sy + Math.sin(aim) * u * 0.6); ctx.stroke(); ctx.restore();
+                }
+                ctx.save(); ctx.translate(bx, by); ctx.rotate(aim); ctx.translate(tx - pullD, 0); arrowShape(1); ctx.restore();
+            } else {
+                drawBow(tx);
+                if (phase === 'fly') {
+                    headX += dirX * u * 1.8 * dt; headY += dirY * u * 1.8 * dt;
+                    ctx.save(); ctx.translate(headX - dirX * L, headY - dirY * L); ctx.rotate(aim); arrowShape(1); ctx.restore();
+                    if (Math.hypot(headX - hx, headY - hy) < hr * 0.8) { embX = headX; embY = headY; phase = 'withdraw'; ps = now; }
+                    else if (headX < -200 || headX > W + 200 || headY < -200 || headY > H + 200) { phase = 'aim'; aim = a0; ps = now; msgUntil = now + 1800; }
+                } else if (phase === 'withdraw') {
+                    const e = ease(t / 800), back = e * u * 0.3;
+                    ctx.save(); ctx.translate(embX - dirX * (L + back), embY - dirY * (L + back)); ctx.rotate(aim); arrowShape(1 - e); ctx.restore();
+                    if (t >= 800) { phase = 'inflate'; ps = now; }
+                } else if (phase === 'inflate') {
+                    if (t >= 2200) { burst(); flash = 1; phase = 'balloons'; ps = now; }
+                } else if (phase === 'balloons') {
+                    if (t > 600 && t < 4500) {
+                        acc += dt * 11;
+                        while (acc >= 1) { acc--; balloons.push({ x: rnd(0.05, 0.95) * W, y: H + 60, v: rnd(70, 150), r: rnd(0.04, 0.07) * u, ph: rnd(0, 6.28),
+                            c: `hsl(${Math.random() < 0.65 ? rnd(320, 360) : rnd(190, 280)},80%,${rnd(62, 72)}%)` }); }
+                    }
+                    if (t > 5500) { phase = 'cake'; ps = now; }
+                }
+            }
+        }
+
+        t = now - ps; // phase may have just changed
+        if (phase === 'cake') { drawCake(t, 1, now); if (t > 5200) { phase = 'blow'; ps = now; } }
+        else if (phase === 'blow') {
+            drawCake(99999, 1, now);
+            for (let i = 0; i < 5; i++) if (lit[i] && t > 600 + i * 800) { lit[i] = 0; const c = candle(i); smoke(c.tipX, c.tipY - u * 0.02); }
+            if (t > 600 + 5 * 800 + 1500) { phase = 'flower'; ps = now; }
+        } else if (phase === 'flower') {
+            const a = 1 - clamp(t / 1500);
+            if (a > 0) drawCake(99999, a, now);
+            if (t > 800) flower(t - 800, now);
+        }
+
+        for (let i = balloons.length - 1; i >= 0; i--) {
+            const b = balloons[i]; b.y -= b.v * dt;
+            if (b.y < -b.r * 4) { balloons.splice(i, 1); continue; }
+            balloon(b, now);
+        }
+        stepParts(dt);
+        if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${flash * 0.6})`; ctx.fillRect(0, 0, W, H); flash -= dt * 2.5; }
+
+        ctx.textAlign = 'center'; ctx.font = `700 ${u * 0.04}px ${FONT}`;
+        if (phase === 'aim' && !everDragged) {
+            ctx.fillStyle = `rgba(190,40,100,${0.55 + 0.45 * Math.sin(now / 350)})`;
+            ctx.fillText('Pull the arrow back and let go', W / 2, H * 0.94);
+        } else if (phase === 'aim' && now < msgUntil) {
+            ctx.fillStyle = '#d6336c'; ctx.fillText('So close! Try again', W / 2, H * 0.94);
+        }
+        requestAnimationFrame(frame);
+    }
+    init();
+    requestAnimationFrame(frame);
+</script>
+</body>
+</html>
